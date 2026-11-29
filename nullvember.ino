@@ -1,54 +1,58 @@
 /*
- * Nullvember 2.0 —— mBot 基础框架
+ * Nullvember 2.0 — mBot base framework
  *
- * 硬件：mCore + 两个电机 + 超声波 + 巡线传感器（只有基础套件）
- * 库：  Makeblock (MeMCore.h)
+ * Hardware: mCore + two motors + ultrasonic sensor + line follower (base kit only)
+ * Library:  Makeblock (MeMCore.h)
  *
- * 用法：
- *   1. 改下面的 MODE 选测试开关，上传
- *   2. 按板载按键开始
- *   3. 运行中再按一下按键 = 急停（正式跑时人碰车也算 reset，急停只是兜底）
+ * Usage:
+ *   1. Pick a test mode with MODE below and upload
+ *   2. Press the on-board button to start
+ *   3. Press the button again while running = emergency stop (in a scored run, touching
+ *      the robot already counts as a reset; this is only a safety net)
  *
- * 正式跑（MODE_RUN）怎么选起点：
- *   按 1 下 = 从起点出发；按 2 下 = 从检查点 1 出发；按 3 下 = 从检查点 2 出发 ...
- *   最后一次按完 1.5 秒没再按，就确认选择：响 N 声，1 秒后出发。
- *   这样用 reset 把车放回某个检查点后，程序也能从对应的那一步接着跑。
+ * Choosing the start point in a competition run (MODE_RUN):
+ *   1 press = start; 2 presses = checkpoint 1; 3 presses = checkpoint 2 ...
+ *   The choice is confirmed 1.5 s after the last press: N beeps, then it starts 1 s later.
+ *   This way, after a reset puts the robot back at a checkpoint, the program continues
+ *   from the matching step.
  *
- * 场地（实测）：右侧直道宽 41 cm（顶部 35 cm）；中间墙墙头到顶墙的缺口 24 cm
+ * Maze (measured): right lane 41 cm wide (35 cm at the top); gap from the end of the
+ * centre wall to the top wall 24 cm
  */
 #include <MeMCore.h>
 
 // ======================================================================
-// 1. 测试开关
+// 1. Test switches
 // ======================================================================
-#define MODE_RUN       0  // 正式跑 ROUTE
-#define MODE_SENSORS   1  // 只用串口打印传感器读数（9600），电机不转
-#define MODE_STRAIGHT  2  // 直走 TEST_STRAIGHT_MS：看跑偏调 TRIM，量走了多远算 CM_PER_SEC
-#define MODE_TURN      3  // 左转 4×90°，停一下，再右转 4×90° -> 调 TURN_90_MS
-#define MODE_WALL      4  // 超声波朝左：沿左墙走到横线；朝前：直走到前墙
-#define MODE_LINE      5  // 巡线，碰到横线（或线到头）停 -> 调巡线参数
-#define MODE_STEPS     6  // 只跑 ROUTE[TEST_FROM] 到 ROUTE[TEST_TO]，单独调一段路线
-#define MODE_SPIN      7  // 挑战 1：车放在横线前 -> 走到线 -> 原地转 1080° -> 看最后是否朝正前方
-#define MODE_ARC       8  // 空地上测圆弧：左转 180° -> 调 ARC_180_MS，看转弯半径
-#define MODE_UTURN     9  // 挑战 2：车放在右侧直道顶部横线前 -> 沿墙到线 -> 前进 -> 绕墙头掉头
+#define MODE_RUN       0  // competition run of ROUTE
+#define MODE_SENSORS   1  // only print sensor readings over serial (9600); motors off
+#define MODE_STRAIGHT  2  // drive straight for TEST_STRAIGHT_MS: drift -> tune TRIM, distance -> CM_PER_SEC
+#define MODE_TURN      3  // turn left 4×90°, pause, turn right 4×90° -> tune TURN_90_MS
+#define MODE_WALL      4  // ultrasonic facing left: follow the left wall to a cross line; facing front: drive to the front wall
+#define MODE_LINE      5  // follow the line, stop at a cross line (or line end) -> tune line parameters
+#define MODE_STEPS     6  // run only ROUTE[TEST_FROM] to ROUTE[TEST_TO], to tune one section
+#define MODE_SPIN      7  // Challenge 1: place before a cross line -> drive to it -> spin 1080° -> check it ends facing forward
+#define MODE_ARC       8  // arc test on open floor: turn left 180° -> tune ARC_180_MS, check the turn radius
+#define MODE_UTURN     9  // Challenge 2: place before the right lane's top line -> follow wall to it -> drive on -> U-turn round the wall end
 
 #ifndef MODE
-#define MODE          MODE_RUN  // <<< 在这里切换模式
+#define MODE          MODE_RUN  // <<< switch mode here
 #endif
-#define SERIAL_DEBUG  1          // 1 = 串口输出调试信息
-#define MOTORS_ON     1          // 0 = 电机不转（放桌上调逻辑用）
+#define SERIAL_DEBUG  1          // 1 = print debug output over serial
+#define MOTORS_ON     1          // 0 = motors off (for testing logic on a desk)
 
 #define TEST_STRAIGHT_MS 3000
 #define TEST_FROM 0
 #define TEST_TO   3
 
-// 超声波装在哪边
-//   1 = 朝左装（推荐）：沿左边的中间墙走，车不会跑偏，U-turn 的转弯半径也有保证
-//   0 = 朝前装：沿墙走的步骤自动变成直走，只能靠 TRIM 保持直线
+// Which way the ultrasonic sensor faces
+//   1 = facing left (recommended): follow the centre wall on the left, so the robot does not
+//       drift and the U-turn radius is controlled
+//   0 = facing front: wall-following steps fall back to driving straight, relying on TRIM only
 #define US_ON_LEFT 1
 
 // ======================================================================
-// 2. 接线（mBot 出厂默认：超声波 Port 3，巡线 Port 2）
+// 2. Wiring (mBot factory default: ultrasonic on Port 3, line follower on Port 2)
 // ======================================================================
 MeDCMotor          leftMotor(M1);
 MeDCMotor          rightMotor(M2);
@@ -58,152 +62,153 @@ MeRGBLed           led(0, 30);
 MeBuzzer           buzzer;
 
 // ======================================================================
-// 3. 尺寸（单位 cm，用尺子量）
+// 3. Dimensions (cm, measured with a ruler)
 // ======================================================================
-// 车：轮轴到车头 13，车宽 13（两轮外侧），超声波朝左、探头正面离中线约 3
-constexpr float SENSOR_TO_AXLE_CM  = 9.5;   // 巡线探头 到 轮轴（两个驱动轮中心连线）的前后距离（实测）
-constexpr float LINE_TO_WALLEND_CM = 17.5;  // 右侧直道顶部横线 到 中间墙墙头 的距离（实测 17-18）
-constexpr float UTURN_EARLY_CM     = 5.0;   // 轮轴比墙头提前多少开始掉头（越大离顶墙越远，但内侧越容易刮墙头）
+// Robot: axle to front 13, width 13 (outside of the wheels); ultrasonic faces left, its front about 3 from the centreline
+constexpr float SENSOR_TO_AXLE_CM  = 9.5;   // line probes to the axle (line through both drive wheel centres), front-to-back (measured)
+constexpr float LINE_TO_WALLEND_CM = 17.5;  // right lane's top line to the end of the centre wall (measured 17-18)
+constexpr float UTURN_EARLY_CM     = 5.0;   // how far before the wall end the axle starts the U-turn (larger = further from the top wall, but the inside is more likely to clip the wall end)
 
 // ======================================================================
-// 4. 标定参数（一定要在比赛场地的地面上实测）
+// 4. Calibration (always measure on the competition floor)
 // ======================================================================
-const int   SPEED_FWD    = 200;   // 直走速度 (0-255)
-const float CM_PER_SEC   = 29.0;  // SPEED_FWD 下每秒走几 cm：MODE_STRAIGHT 走 3 秒，量出距离 ÷ 3（实测 87 cm）
-const int   SPEED_TURN   = 160;   // 原地转弯速度
-const float LEFT_TRIM    = 1.00;  // 车往右偏 -> 调小 LEFT_TRIM
-const float RIGHT_TRIM   = 0.82;  // 车往左偏 -> 调小 RIGHT_TRIM
-const int   TURN_90_MS   = 550;   // 以 SPEED_TURN 原地转 90° 要多少 ms（用 MODE_TURN 测）
-const int   SETTLE_MS    = 150;   // 每个动作做完停一下，减少惯性
+const int   SPEED_FWD    = 200;   // straight speed (0-255)
+const float CM_PER_SEC   = 29.0;  // cm per second at SPEED_FWD: run MODE_STRAIGHT for 3 s, distance ÷ 3 (measured 87 cm)
+const int   SPEED_TURN   = 160;   // in-place turn speed
+const float LEFT_TRIM    = 1.00;  // robot drifts right -> lower LEFT_TRIM
+const float RIGHT_TRIM   = 0.82;  // robot drifts left -> lower RIGHT_TRIM
+const int   TURN_90_MS   = 550;   // ms for a 90° in-place turn at SPEED_TURN (measure with MODE_TURN)
+const int   SETTLE_MS    = 150;   // pause after each step to reduce momentum
 
-// 沿左墙走（US_ON_LEFT = 1）
-// 车中线到墙的距离 = 超声波读数 + 3 cm（探头到中线），掉头前这个距离要等于 U-turn 的转弯半径
+// Left wall following (US_ON_LEFT = 1)
+// Centreline-to-wall distance = ultrasonic reading + 3 cm (sensor to centreline); before the U-turn this must equal the U-turn radius
 const int   SPEED_WALL     = 180;
-const int   WALL_DIST_CM   = 13;    // 默认目标读数：车中线离墙 16 cm，车身左侧离墙约 9.5 cm（10 太贴墙）
-const int   LANE1_WALL_CM  = 17;    // 第一段直道的目标读数：车中线离墙 20 cm，正好在 41 cm 宽直道中间，转 1080° 不会碰墙
-const int   WALL_LOST_CM   = 30;    // 读数比这个大 = 旁边没墙，直走
-const float WALL_SLEW_CM   = 0.6;   // 每次读数最多变化多少 cm（过滤墙脚的纸板支脚和墙板接缝造成的跳变）
-const float WALL_KP        = 8.0;   // 偏离 1 cm，两轮速度差多少
-const float WALL_KD        = 30.0;  // 抑制左右摆（摆得厉害就加大，反应太慢就减小）
+const int   WALL_DIST_CM   = 13;    // default target reading: centreline 16 cm from the wall, left side of the body about 9.5 cm (10 was too close)
+const int   LANE1_WALL_CM  = 17;    // target reading in the first straight: centreline 20 cm from the wall, the middle of the 41 cm lane, so the 1080° spin does not hit a wall
+const int   WALL_LOST_CM   = 30;    // reading above this = no wall beside us, drive straight
+const float WALL_SLEW_CM   = 0.6;   // max change per reading in cm (filters jumps from the cardboard wall feet and panel joints)
+const float WALL_KP        = 8.0;   // wheel speed difference per 1 cm of error
+const float WALL_KD        = 30.0;  // damps side-to-side swing (raise if it oscillates, lower if it reacts too slowly)
 const int   WALL_MAX_STEER = 70;
 const unsigned long WALL_TIMEOUT_MS = 15000;
 
-// 超声波朝前（US_ON_LEFT = 0）
-const int   WALL_STOP_CM = 8;     // FWD_WALL 默认在离墙多少 cm 时停
-const int   GUARD_CM     = 4;     // 直走或巡线时前方小于这个距离就强制停（防撞）
-const int   US_MAX_CM    = 150;   // 超声波最大量程（越小每次读得越快）
+// Ultrasonic facing front (US_ON_LEFT = 0)
+const int   WALL_STOP_CM = 8;     // default distance at which FWD_WALL stops
+const int   GUARD_CM     = 4;     // force a stop if anything is closer than this while driving or line following (collision guard)
+const int   US_MAX_CM    = 150;   // ultrasonic max range (smaller = faster readings)
 
-// 巡线
-const bool  LINE_IS_THIN = false; // 场地胶带比两个探头间距宽（细线模式会把整条线当成 T 提前停）。车放正、探头中间对准黑线：两个探头都是白 = true，都是黑 = false
-const bool  LINE_SWAP    = false; // 巡线时左右修正反了，就改成 true
-const int   LINE_FAST    = 140;   // 巡线外侧轮速度（慢一点才跟得上急弯）
-const int   LINE_SLOW    = -40;   // 巡线内侧轮速度：负数 = 内侧轮倒转，转得更急（跟不上弯就再减，比如 -70）
-const int   LINE_MIN_MS  = 300;   // 动作开始后这么多 ms 内不判横线（防止起步就压在线上）
-const int   LINE_END_MS  = 400;   // 粗线模式：两个探头同时压线后一起丢线超过这么久 = 到 T 了
-const int   LINE_SEARCH_SPEED = 120;   // 丢线后原地转着找线的速度
-const int   LINE_SEARCH_MS    = 1000;  // 往最后看到线的那边找多久（约 100°），找不到就放弃巡线
-const unsigned long LINE_ACQUIRE_MS = 3000;  // 开始巡线后，多久还没压到线就放弃巡线
+// Line following
+const bool  LINE_IS_THIN = false; // the tape is wider than the gap between the two probes (thin-line mode mistook the whole line for the T and stopped early). With the robot square and centred on the line: both probes white = true, both black = false
+const bool  LINE_SWAP    = false; // set to true if line corrections steer the wrong way
+const int   LINE_FAST    = 140;   // outer wheel speed while line following (slower helps on sharp turns)
+const int   LINE_SLOW    = -40;   // inner wheel speed: negative = inner wheel reverses for a sharper turn (if it still cannot make the turn, go lower, e.g. -70)
+const int   LINE_MIN_MS  = 300;   // ignore cross lines for this many ms after the step starts (in case it starts on a line)
+const int   LINE_END_MS  = 400;   // thick-line mode: both probes on the line, then both off for longer than this = reached the T
+const int   LINE_SEARCH_SPEED = 120;   // in-place turn speed when searching for a lost line
+const int   LINE_SEARCH_MS    = 1000;  // how long to search towards the side the line was last seen (about 100°) before giving up on line following
+const unsigned long LINE_ACQUIRE_MS = 3000;  // give up on line following if the line has not been reached this long after starting
 const unsigned long LINE_TIMEOUT_MS = 20000;
 
-// 圆弧转弯（挑战 2 的 U-turn）
-// 转弯半径（轮轴中心）≈ 半轮距 × (外+内) ÷ (外−内)。
-// 半轮距按 (13 − 轮胎宽 2) ÷ 2 = 5.5 cm 估，外 200、内 80 时半径约 12.8 cm。
-// 电机低速时不太线性，用 MODE_ARC 在空地上实测：转完 180° 后，车中线横向移动了约 2 × 半径（目标约 25.6 cm）。
+// Arc turn (Challenge 2 U-turn)
+// Turn radius (at the axle centre) ≈ half track × (outer + inner) ÷ (outer − inner).
+// Half track estimated as (13 − tyre width 2) ÷ 2 = 5.5 cm; with outer 200, inner 80 the radius is about 12.8 cm.
+// Motors are not very linear at low speed, so measure with MODE_ARC on open floor: after 180° the centreline should shift sideways by about 2 × radius (target about 25.6 cm).
 const int   ARC_OUTER    = 200;
 const int   ARC_INNER    = 70;
-const int   ARC_180_MS   = 1500;  // 圆弧转 180° 的时间（用 MODE_ARC 测）
+const int   ARC_180_MS   = 1500;  // time for a 180° arc (measure with MODE_ARC)
 
-// 挑战 1（压线原地转圈）
-const int   SPIN_FINAL_MS = 580;  // 数完压线次数后，再转多久回到正前方（实测）
+// Challenge 1 (spin in place on the line)
+const int   SPIN_FINAL_MS = 580;  // after counting the line crossings, how long to keep turning to face forward again (measured)
 
-const unsigned long STEP_TIMEOUT_MS = 8000;  // "直到…为止" 类动作的默认超时
-
-// ======================================================================
-// 5. 挑战开关：每轮开跑前按报给评分员的挑战来改
-// ======================================================================
-bool CH[4] = { true, true, true, false };  // 用 CH[1]..CH[3]，CH[0] 不用
+const unsigned long STEP_TIMEOUT_MS = 8000;  // default timeout for "until ..." steps
 
 // ======================================================================
-// 6. 路线（动作序列）
+// 5. Challenge switches: set before each run to match what was declared to the scorers
+// ======================================================================
+bool CH[4] = { true, true, true, false };  // CH[1]..CH[3] are used; CH[0] is unused
+
+// ======================================================================
+// 6. Route (sequence of steps)
 // ======================================================================
 enum StepType : uint8_t {
-  CP,          // 检查点标记，arg = 检查点编号（0 = 起点）
-  FWD_MS,      // 直走 arg ms
-  FWD_CM,      // 直走 arg cm（按 CM_PER_SEC 换算成时间）
-  BACK_MS,     // 后退 arg ms
-  FWD_WALL,    // 直走到前方距离 < arg cm（只在超声波朝前时有用）
-  FWD_CROSS,   // 直走到两个探头都压到黑胶带（横线或标记）
-  WALL_CROSS,  // 沿左墙走，直到两个探头都压到横线；arg = 目标读数 cm（0 = WALL_DIST_CM）
-  WALL_MS,     // 沿左墙走 arg ms
-  WALL_CM,     // 沿左墙走 arg cm（速度 SPEED_FWD，按 CM_PER_SEC 换算；离墙目标沿用上一段的）
-  TURN_L,      // 原地左转 arg 度
-  TURN_R,      // 原地右转 arg 度
-  ARC_L,       // 圆弧左转 arg 度
-  ARC_R,       // 圆弧右转 arg 度
-  LINE_CROSS,  // 巡线到横线（或线到头）；arg = 开始后多少 ms 内不判横线（0 = LINE_MIN_MS）
-  LINE_MS,     // 巡线 arg ms
-  SPIN_LINE,   // 停在横线上原地左转 arg 度（180 的倍数），靠探头扫过横线来数圈
-  WAIT,        // 原地等 arg ms
-  BEEP,        // 响 arg 声
+  CP,          // checkpoint marker, arg = checkpoint number (0 = start)
+  FWD_MS,      // drive straight for arg ms
+  FWD_CM,      // drive straight arg cm (converted to time with CM_PER_SEC)
+  BACK_MS,     // reverse for arg ms
+  FWD_WALL,    // drive straight until the front distance < arg cm (only with a front-facing ultrasonic)
+  FWD_CROSS,   // drive straight until both probes are on black tape (a cross line or marker)
+  WALL_CROSS,  // follow the left wall until both probes are on a cross line; arg = target reading in cm (0 = WALL_DIST_CM)
+  WALL_MS,     // follow the left wall for arg ms
+  WALL_CM,     // follow the left wall for arg cm (at SPEED_FWD, converted with CM_PER_SEC; keeps the previous wall target)
+  TURN_L,      // turn left in place arg degrees
+  TURN_R,      // turn right in place arg degrees
+  ARC_L,       // arc left arg degrees
+  ARC_R,       // arc right arg degrees
+  LINE_CROSS,  // follow the line to a cross line (or the line end); arg = ms after start during which cross lines are ignored (0 = LINE_MIN_MS)
+  LINE_MS,     // follow the line for arg ms
+  SPIN_LINE,   // stop on a cross line and spin left in place arg degrees (a multiple of 180), counting turns by the probes sweeping the line
+  WAIT,        // wait in place for arg ms
+  BEEP,        // beep arg times
   END
 };
 
-// cond：这一步什么时候执行
+// cond: when this step runs
 #define ALWAYS  0
-#define IF_C1   1    // 只在做挑战 1 时执行
+#define IF_C1   1    // only when attempting Challenge 1
 #define IF_C2   2
 #define IF_C3   3
-#define NO_C1  -1    // 只在不做挑战 1 时执行（绕行路线）
+#define NO_C1  -1    // only when NOT attempting Challenge 1 (bypass route)
 #define NO_C2  -2
 #define NO_C3  -3
 
 struct Step { StepType type; int16_t arg; int8_t cond; };
 
-// ---- 挑战 2 掉头方式 ----
-// 0 = 三段式（推荐）：沿墙开到轮轴离顶墙 16 cm -> 原地左转 90° -> 横穿缺口 -> 原地左转 90°
-//     只用到已经标定好的原地转（TURN_90_MS）和直走（CM_PER_SEC），不依赖没标定的圆弧
-//     几何：缺口 24 cm；原地转时车头扫过半径约 14 cm（< 16，不碰顶墙）；
-//           横穿时车身下沿离墙头约 1.5 cm、上沿离顶墙约 9.5 cm
-// 1 = 圆弧（ARC_L 180）
+// ---- Challenge 2 U-turn method ----
+// 0 = three steps (recommended): follow the wall until the axle is 16 cm from the top wall -> turn left 90° in place
+//     -> cross the gap -> turn left 90° in place
+//     Uses only the calibrated in-place turn (TURN_90_MS) and straight drive (CM_PER_SEC), not the uncalibrated arc
+//     Geometry: gap 24 cm; the front sweeps a radius of about 14 cm while turning (< 16, clears the top wall);
+//               while crossing, the lower edge of the body clears the wall end by about 1.5 cm and the upper edge clears the top wall by about 9.5 cm
+// 1 = arc (ARC_L 180)
 #define UTURN_ARC 0
-constexpr float GAP_CM               = 24.0;  // 中间墙墙头到顶墙（实测）
-constexpr float UTURN_AXLE_TO_CAP_CM = 16.0;  // 第一次原地转时轮轴离顶墙多远：撞顶墙就加大，横穿时刮墙头就减小
+constexpr float GAP_CM               = 24.0;  // end of the centre wall to the top wall (measured)
+constexpr float UTURN_AXLE_TO_CAP_CM = 16.0;  // axle distance from the top wall at the first in-place turn: increase if it hits the top wall, decrease if it clips the wall end while crossing
 #if UTURN_ARC
 constexpr int16_t UTURN_FWD_CM  = (int16_t)(LINE_TO_WALLEND_CM + SENSOR_TO_AXLE_CM - UTURN_EARLY_CM);
 #else
-constexpr int16_t UTURN_FWD_CM  = (int16_t)(LINE_TO_WALLEND_CM + SENSOR_TO_AXLE_CM + GAP_CM - UTURN_AXLE_TO_CAP_CM);  // 约 35
+constexpr int16_t UTURN_FWD_CM  = (int16_t)(LINE_TO_WALLEND_CM + SENSOR_TO_AXLE_CM + GAP_CM - UTURN_AXLE_TO_CAP_CM);  // about 35
 #endif
-constexpr int16_t UTURN_SIDE_CM = 2 * (WALL_DIST_CM + 3);  // 横穿缺口的距离 = 2 × 车中线到墙（现在 32）：转完离墙太近就加，太远就减
-constexpr int16_t FINISH_CM     = 30;  // 中间那条线走到 T 之后，再往前开多远到终点  <<< 按场地改
+constexpr int16_t UTURN_SIDE_CM = 2 * (WALL_DIST_CM + 3);  // gap-crossing distance = 2 × centreline-to-wall (currently 32): increase if it ends too close to the wall, decrease if too far
+constexpr int16_t FINISH_CM     = 30;  // after reaching the T at the end of the middle line, how much further to drive to the finish  <<< adjust for the maze
 
-// 路线草稿（右侧直道 -> 绕中间墙墙头掉头 -> 中间通道往下）
+// Route (right lane -> U-turn round the end of the centre wall -> down the middle corridor)
 const Step ROUTE[] = {
-  { CP,            0,            ALWAYS },  // 起点箭头，车头朝前
-  // ---- 右侧直道：中间墙在车的左边 ----
-  { WALL_CROSS, LANE1_WALL_CM,   ALWAYS },  // 沿中间墙、走在直道中间，到第一条横线
-  { SPIN_LINE,  1080,            IF_C1  },  // 挑战 1：压线原地转 1080°
-  { WALL_CROSS,    0,            ALWAYS },  // 往墙靠到 10 cm，沿中间墙走到顶部横线（墙头前约 17.5 cm）
-  // ---- 挑战 2：U-turn ----
-  { WALL_CM, UTURN_FWD_CM,       ALWAYS },  // 继续沿墙开（超声波保持离墙距离），开到掉头位置
+  { CP,            0,            ALWAYS },  // start arrow, facing forward
+  // ---- Right lane: centre wall on the robot's left ----
+  { WALL_CROSS, LANE1_WALL_CM,   ALWAYS },  // follow the centre wall in the middle of the lane to the first cross line
+  { SPIN_LINE,  1080,            IF_C1  },  // Challenge 1: spin 1080° in place on the line
+  { WALL_CROSS,    0,            ALWAYS },  // move in to WALL_DIST_CM and follow the centre wall to the top line (about 17.5 cm before the wall end)
+  // ---- Challenge 2: U-turn ----
+  { WALL_CM, UTURN_FWD_CM,       ALWAYS },  // keep following the wall (ultrasonic holds the distance) to the turning point
 #if UTURN_ARC
-  { ARC_L,       180,            ALWAYS },  // 绕墙头圆弧左转 180°，转完中间墙还在车的左边
+  { ARC_L,       180,            ALWAYS },  // arc left 180° round the wall end; afterwards the centre wall is still on the left
 #else
-  { TURN_L,       90,            ALWAYS },  // 原地左转，车头朝左
-  { FWD_CM, UTURN_SIDE_CM,       ALWAYS },  // 横穿缺口（这段旁边没有墙，不能沿墙走）
-  { TURN_L,      110,            ALWAYS },  // 原地左转，车头朝下，中间墙在车的左边（视频里少转约 20°，补到 110）
+  { TURN_L,       90,            ALWAYS },  // turn left in place, now facing left
+  { FWD_CM, UTURN_SIDE_CM,       ALWAYS },  // cross the gap (no wall beside it, so no wall following)
+  { TURN_L,      110,            ALWAYS },  // turn left in place, now facing down with the centre wall on the left (the video showed about 20° under-turn, so 110)
 #endif
-  // ---- 中间通道往下 ----
-  { CP,            1,            ALWAYS },  // 检查点 1：按 2 下从这里开始（测试时省掉前面挑战 1、2）
-  { LINE_CROSS, 1500,            IF_C3  },  // 挑战 3：沿黑线走到末端 T（前 1.5 s 不判横线，避开顶部那段横线）
-  { WALL_MS,    6000,            NO_C3  },  // 不做挑战 3：沿中间墙往下走（TODO：时间和结束条件）
-  // ---- 终点 ----
-  { WALL_CM,   FINISH_CM,        ALWAYS },  // T 之后继续往前开到终点（旁边有墙就沿墙，没墙就直走）
+  // ---- Down the middle corridor ----
+  { CP,            1,            ALWAYS },  // checkpoint 1: 2 presses start here (skips Challenges 1 and 2 when testing)
+  { LINE_CROSS, 1500,            IF_C3  },  // Challenge 3: follow the black line to the T at its end (ignore cross lines for the first 1.5 s to skip the top bar)
+  { WALL_MS,    6000,            NO_C3  },  // no Challenge 3: follow the centre wall down (TODO: time and end condition)
+  // ---- Finish ----
+  { WALL_CM,   FINISH_CM,        ALWAYS },  // after the T, keep going to the finish (follow the wall if there is one, otherwise straight)
   { END,           0,            ALWAYS },
 };
 const int ROUTE_LEN = sizeof(ROUTE) / sizeof(ROUTE[0]);
 
 // ======================================================================
-// 以下一般不用改
+// Usually no need to change anything below
 // ======================================================================
 #if SERIAL_DEBUG
   #define DBG(x)   Serial.print(x)
@@ -215,7 +220,7 @@ const int ROUTE_LEN = sizeof(ROUTE) / sizeof(ROUTE[0]);
 
 bool aborted = false;
 
-// ---------- 灯、蜂鸣器、按键 ----------
+// ---------- LED, buzzer, button ----------
 void setLed(uint8_t r, uint8_t g, uint8_t b) { led.setColor(r, g, b); led.show(); }
 
 void beep(int n, int freq = 1500) {
@@ -224,7 +229,7 @@ void beep(int n, int freq = 1500) {
 
 bool buttonDown() { return analogRead(A7) < 100; }
 
-// 按下并松开才算一次按键（带去抖）
+// One press = pressed and released (debounced)
 bool pollPress() {
   if (!buttonDown()) return false;
   delay(30);
@@ -236,18 +241,18 @@ bool pollPress() {
 
 void waitPress() { while (!pollPress()) {} }
 
-// ---------- 电机 ----------
+// ---------- Motors ----------
 void drive(int l, int r) {
 #if !MOTORS_ON
   l = r = 0;
 #endif
-  leftMotor.run(-constrain((int)(l * LEFT_TRIM), -255, 255));  // mBot 左电机方向相反
+  leftMotor.run(-constrain((int)(l * LEFT_TRIM), -255, 255));  // the mBot left motor is mounted reversed
   rightMotor.run(constrain((int)(r * RIGHT_TRIM), -255, 255));
 }
 
 void stopMotors() { leftMotor.run(0); rightMotor.run(0); }
 
-// 运行中按键 = 急停
+// Button pressed while running = emergency stop
 bool checkAbort() {
   if (!aborted && buttonDown()) {
     aborted = true;
@@ -267,13 +272,13 @@ bool waitMs(unsigned long ms) {
 
 unsigned long cmToMs(float cm) { return (unsigned long)(cm / CM_PER_SEC * 1000.0); }
 
-// ---------- 传感器 ----------
+// ---------- Sensors ----------
 float usCm() {
   float d = ultra.distanceCm(US_MAX_CM);
   return (d <= 0) ? US_MAX_CM : d;
 }
 
-// 只有超声波朝前时才做防撞
+// Collision guard only when the ultrasonic faces front
 bool frontBlocked() {
 #if US_ON_LEFT
   return false;
@@ -283,7 +288,7 @@ bool frontBlocked() {
 #endif
 }
 
-// L / R = 左 / 右探头是否在黑线上
+// L / R = whether the left / right probe is on the black line
 void readLine(bool &L, bool &R) {
   uint8_t s = lineSensor.readSensors();
   bool s1 = (s == S1_IN_S2_IN || s == S1_IN_S2_OUT);
@@ -292,7 +297,7 @@ void readLine(bool &L, bool &R) {
   R = LINE_SWAP ? s1 : s2;
 }
 
-// ---------- 基本动作，返回 false 表示被急停 ----------
+// ---------- Basic actions; return false if emergency-stopped ----------
 bool actFwdMs(unsigned long ms, int dir) {
   drive(dir * SPEED_FWD, dir * SPEED_FWD);
   unsigned long t0 = millis();
@@ -315,7 +320,7 @@ bool actFwdWall(int cm) {
   while (true) {
     if (checkAbort()) return false;
     if (millis() - t0 > STEP_TIMEOUT_MS) { DBGLN(F("  TIMEOUT")); break; }
-    hits = (usCm() < cm) ? hits + 1 : 0;   // 连续 2 次读数都小于阈值才停，过滤噪声
+    hits = (usCm() < cm) ? hits + 1 : 0;   // stop only after 2 consecutive readings below the threshold, to filter noise
     if (hits >= 2) break;
   }
   return true;
@@ -336,7 +341,8 @@ bool actFwdCross() {
   return true;
 }
 
-// 沿左墙走（PD 控制），target = 目标读数 cm（0 = 沿用上一段），speed = 基础速度。超声波朝前时退化成直走。
+// Follow the left wall (PD control). target = target reading in cm (0 = keep the previous one), speed = base speed.
+// Falls back to driving straight when the ultrasonic faces front.
 int curWallTarget = WALL_DIST_CM;
 
 bool actWall(unsigned long maxMs, bool untilCross, int target, int speed) {
@@ -358,20 +364,20 @@ bool actWall(unsigned long maxMs, bool untilCross, int target, int speed) {
       bool L, R; readLine(L, R);
       if (el > LINE_MIN_MS && L && R) break;
     }
-    // 超声波库 23 ms 内重复读会返回旧值，所以每 30 ms 才更新一次控制量
+    // The ultrasonic library returns the cached value if read again within 23 ms, so update the control every 30 ms
     if (millis() - lastUs >= 30) {
       lastUs = millis();
       float d = usCm();
       if (d < WALL_LOST_CM) {
-        // 限制每次变化量：车本身横移很慢，突然跳几厘米多半是支脚或接缝
+        // Limit the change per reading: the robot moves sideways slowly, so a sudden jump of a few cm is almost always a wall foot or joint
         filt = havePrev ? filt + constrain(d - filt, -WALL_SLEW_CM, WALL_SLEW_CM) : d;
-        float err = filt - target;                 // > 0：离墙太远，往左修
+        float err = filt - target;                 // > 0: too far from the wall, steer left
         float de = havePrev ? err - prevErr : 0;
         prevErr = err;
         havePrev = true;
         steer = constrain((int)(WALL_KP * err + WALL_KD * de), -WALL_MAX_STEER, WALL_MAX_STEER);
       } else {
-        havePrev = false;                          // 旁边没墙：直走
+        havePrev = false;                          // no wall beside us: drive straight
         steer = 0;
       }
     }
@@ -381,51 +387,53 @@ bool actWall(unsigned long maxMs, bool untilCross, int target, int speed) {
 #endif
 }
 
-bool actTurn(int deg, int dir) {          // dir: +1 左转, -1 右转
+bool actTurn(int deg, int dir) {          // dir: +1 left, -1 right
   drive(-dir * SPEED_TURN, dir * SPEED_TURN);
   return waitMs((unsigned long)TURN_90_MS * deg / 90);
 }
 
-bool actArc(int deg, int dir) {           // dir: +1 左转, -1 右转
+bool actArc(int deg, int dir) {           // dir: +1 left, -1 right
   if (dir > 0) drive(ARC_INNER, ARC_OUTER);
   else         drive(ARC_OUTER, ARC_INNER);
   return waitMs((unsigned long)ARC_180_MS * deg / 180);
 }
 
-// 挑战 1：先往前开到轮轴压在横线上，再原地左转。
-// 探头在轮轴前面，转圈时会画一个圆，每转 180° 扫过横线一次（大约在车头朝左或朝右的时候）。
-// 转 deg 度 = 先数 deg/180 次压线（这时车头比目标少转 90°），再定时补转 90°。
-// 每次压线都相当于重新校准一次角度，误差不会像纯计时那样转 12 个 90° 累积起来。
+// Challenge 1: drive forward until the axle is on the cross line, then spin left in place.
+// The probes are ahead of the axle, so they trace a circle while spinning and sweep the line once every 180°
+// (roughly when the robot faces left or right).
+// Turning deg degrees = count deg/180 line crossings (at that point the robot is 90° short of the target),
+// then turn a further 90° by time.
+// Each crossing re-references the angle, so the error does not build up the way twelve timed 90° turns would.
 bool actSpinOnLine(int deg) {
   if (!actFwdMs(cmToMs(SENSOR_TO_AXLE_CM), 1)) return false;
   stopMotors();
   if (!waitMs(SETTLE_MS)) return false;
 
   int need = deg / 180;
-  unsigned long maxMs = (unsigned long)TURN_90_MS * deg / 90 * 3 / 2;  // 兜底超时：理论时间的 1.5 倍
+  unsigned long maxMs = (unsigned long)TURN_90_MS * deg / 90 * 3 / 2;  // safety timeout: 1.5 × the theoretical time
   drive(-SPEED_TURN, SPEED_TURN);
   unsigned long t0 = millis(), lastHit = t0;
   int hits = 0;
-  bool wasBlack = true;   // 先当作在黑线上，必须先见到白再见到黑才算一次压线
+  bool wasBlack = true;   // assume we start on the line: a crossing counts only after seeing white and then black
   while (hits < need) {
     if (checkAbort()) return false;
     if (millis() - t0 > maxMs) { DBGLN(F("  SPIN TIMEOUT")); stopMotors(); return true; }
     bool L, R; readLine(L, R);
     bool black = L || R;
-    // 两次压线至少隔 90° 的时间（第一次隔 45°），防止同一条线算两次
+    // Crossings must be at least 90° apart in time (45° for the first) so one line is not counted twice
     unsigned long minGap = (hits == 0) ? TURN_90_MS / 2 : TURN_90_MS;
     if (black && !wasBlack && millis() - lastHit > minGap) {
       hits++;
       lastHit = millis();
       DBG(F("  line hit ")); DBGLN(hits);
-      if (hits % 2) setLed(0, 150, 0); else setLed(150, 0, 150);  // 每数到一次压线，灯在绿/紫之间切换
+      if (hits % 2) setLed(0, 150, 0); else setLed(150, 0, 150);  // LED toggles green / purple on each crossing
     }
     wasBlack = black;
   }
   return waitMs(SPIN_FINAL_MS);
 }
 
-// untilCross = true：遇到横线（细线模式）或线到头（粗线模式）就停
+// untilCross = true: stop at a cross line (thin-line mode) or at the end of the line (thick-line mode)
 bool actLine(unsigned long maxMs, bool untilCross, unsigned long ignoreMs) {
   if (maxMs == 0) maxMs = LINE_TIMEOUT_MS;
   if (ignoreMs == 0) ignoreMs = LINE_MIN_MS;
@@ -441,20 +449,22 @@ bool actLine(unsigned long maxMs, bool untilCross, unsigned long ignoreMs) {
 
     bool L, R; readLine(L, R);
     if (LINE_IS_THIN) {
-      // 细线：正常时线在两个探头中间，两边都是白
+      // Thin line: normally the line is between the two probes and both read white
       if (L && R) {
         if (untilCross && el > ignoreMs && ++crossHits >= 2) break;
         drive(LINE_FAST, LINE_FAST);
       } else {
         crossHits = 0;
-        if (L)      drive(LINE_SLOW, LINE_FAST);   // 线跑到左边 -> 左修
+        if (L)      drive(LINE_SLOW, LINE_FAST);   // line has moved to the left -> steer left
         else if (R) drive(LINE_FAST, LINE_SLOW);
         else        drive(LINE_FAST, LINE_FAST);
       }
     } else {
-      // 粗线：正常时两个探头都压在线上。
-      //   - 一边先离线（拐弯）：原地往那边转着找，找不到就放弃巡线、改沿墙走完
-      //   - 两边同时压线后一起离线（T 的横杠 / 线到头）：再直走一小段确认，确认了就算到 T
+      // Thick line: normally both probes are on the line.
+      //   - One side leaves first (a turn): spin towards that side to search; if not found, give up on
+      //     line following and finish by wall following
+      //   - Both on the line, then both leave together (the T-bar / end of the line): drive straight a
+      //     little to confirm; if confirmed, that is the T
       if (L || R) {
         if (el > ignoreMs) tracking = true;
         lostSince = 0;
@@ -462,17 +472,17 @@ bool actLine(unsigned long maxMs, bool untilCross, unsigned long ignoreMs) {
         else if (L)  { drive(LINE_SLOW, LINE_FAST); last = -1; wasBoth = false; }
         else         { drive(LINE_FAST, LINE_SLOW); last = 1;  wasBoth = false; }
       } else {
-        if (!tracking) {                               // 还没压到线：直走去找
+        if (!tracking) {                               // not on the line yet: drive straight to find it
           drive(LINE_FAST, LINE_FAST);
           if (el > ignoreMs + LINE_ACQUIRE_MS) { lineLost = true; break; }
           continue;
         }
         if (lostSince == 0) { lostSince = millis(); endCand = wasBoth; }
         unsigned long lost = millis() - lostSince;
-        if (endCand) {                                 // 可能到 T 了：直走确认
+        if (endCand) {                                 // maybe the T: drive straight to confirm
           drive(LINE_FAST, LINE_FAST);
           if (untilCross && lost > LINE_END_MS) break;
-        } else {                                       // 拐弯丢线：原地往最后看到线的那边转
+        } else {                                       // lost at a turn: spin towards the side the line was last seen
           if (last < 0) drive(-LINE_SEARCH_SPEED, LINE_SEARCH_SPEED);
           else          drive(LINE_SEARCH_SPEED, -LINE_SEARCH_SPEED);
           if (lost > LINE_SEARCH_MS) { lineLost = true; break; }
@@ -481,7 +491,7 @@ bool actLine(unsigned long maxMs, bool untilCross, unsigned long ignoreMs) {
     }
   }
   if (lineLost) {
-    // 巡线失败：不停车，改成沿左墙走，压到 T 的横杠就停，保证能走完全程
+    // Line following failed: do not stop; follow the left wall instead and stop on the T-bar, so the course is still completed
     DBGLN(F("  LINE LOST -> wall follow to T"));
     stopMotors();
     setLed(150, 80, 0);
@@ -490,7 +500,7 @@ bool actLine(unsigned long maxMs, bool untilCross, unsigned long ignoreMs) {
   return true;
 }
 
-// ---------- 路线执行 ----------
+// ---------- Route execution ----------
 bool condOk(int8_t c) {
   if (c == 0) return true;
   return (c > 0) ? CH[c] : !CH[-c];
@@ -558,7 +568,7 @@ int findCP(int n) {
   return -1;
 }
 
-// 按 N 下，从检查点 N-1 出发
+// N presses = start from checkpoint N-1
 int selectStart() {
   setLed(0, 0, 80);
   waitPress();
@@ -571,7 +581,7 @@ int selectStart() {
   return n - 1;
 }
 
-// 测试模式：按一下按键，等 0.8 秒（让手离开）再开始
+// Test modes: press the button once, wait 0.8 s (to get your hand away), then start
 void armTest() {
   setLed(0, 0, 80);
   waitPress();
@@ -609,7 +619,7 @@ void loop() {
   float d = usCm();
   DBG(US_ON_LEFT ? F("side=") : F("front=")); DBG(d); DBG(F("cm  L=")); DBG(L); DBG(F(" R=")); DBG(R);
   DBG(F("  btn=")); DBGLN(buttonDown());
-  setLed(L ? 150 : 0, d < WALL_DIST_CM ? 150 : 0, R ? 150 : 0);  // 左探头=红 墙近=绿 右探头=蓝
+  setLed(L ? 150 : 0, d < WALL_DIST_CM ? 150 : 0, R ? 150 : 0);  // left probe = red, wall close = green, right probe = blue
   delay(200);
 
 #elif MODE == MODE_STRAIGHT

@@ -1,304 +1,314 @@
-# Nullvember 2.0 — mBot 迷宫机器人
+# Nullvember 2.0 — mBot Maze Robot
 
-NUS IEEE Student Branch 机器人黑客松 **Nullvember 2.0** 的参赛项目，比赛日期 2026-11-14。
+Our entry for **Nullvember 2.0**, the NUS IEEE Student Branch robotics hackathon, held on 14 November 2026.
 
-- 平台：Makeblock mBot（mCore 主控，和 Arduino Uno 兼容）
-- 器材：只有基础套件（竞拍环节没拍到额外器材）
-- 结果：**过了检查点 2**，完成了挑战 1（1080° 原地转）和挑战 2（U-turn）。**没过检查点 3**：中间通道的巡线（挑战 3）没能跟住黑线。
+- **Platform:** Makeblock mBot with the mCore controller (Arduino Uno compatible).
+- **Hardware:** base kit only. We did not win any extra components in the auction.
+- **Result:** we **passed checkpoint 2** and completed Challenge 1 (1080° spin) and Challenge 2 (U-turn). We **did not pass checkpoint 3**: on Challenge 3 the robot could not stay on the black line in the middle corridor.
 
-<p align="center"><img src="docs/poster.webp" width="360" alt="Nullvember 2.0 海报"></p>
-
----
-
-## 目录
-1. [活动简介](#活动简介)
-2. [任务要求](#任务要求)
-3. [场地与挑战](#场地与挑战)
-4. [硬件](#硬件)
-5. [代码](#代码)
-6. [实测与标定](#实测与标定)
-7. [复盘：巡线为什么没生效](#复盘巡线为什么没生效)
-8. [改进措施](#改进措施)
-9. [文件清单](#文件清单)
-10. [参考资料](#参考资料)
+<p align="center"><img src="docs/poster.webp" width="360" alt="Nullvember 2.0 poster"></p>
 
 ---
 
-## 活动简介
+## Contents
+1. [Event](#event)
+2. [Task requirements](#task-requirements)
+3. [Maze and challenges](#maze-and-challenges)
+4. [Hardware](#hardware)
+5. [Code](#code)
+6. [Calibration](#calibration)
+7. [Post-mortem: why line following failed](#post-mortem-why-line-following-failed)
+8. [Possible improvements](#possible-improvements)
+9. [Files](#files)
+10. [References](#references)
+
+---
+
+## Event
 
 > **NULLVEMBER is back for Version 2.0!** PROTOTYPE. DESIGN. TROUBLESHOOT. BUILD.
 
 | | |
 |---|---|
-| 主办 | NUS IEEE Student Branch |
-| 时间 | 2026-11-14（周六）12:00 – 18:00 |
-| 地点 | LT427, SDE3 |
-| 队伍 | 1–3 人 |
-| 赞助 | IEEE Control Systems Society（CSS）、Centific |
-| 内容 | 动手做机器人、硬件奖品、和其他机器人爱好者交流、免费食物 |
+| Organiser | NUS IEEE Student Branch |
+| Date | Saturday 14 Nov 2026, 12:00 – 18:00 |
+| Venue | LT427, SDE3 |
+| Team size | 1–3 students |
+| Sponsors | IEEE Control Systems Society (CSS), Centific |
+| What to expect | Hands-on robotics, hardware prizes, meeting other robotics enthusiasts, free food |
 
-## 任务要求
+## Task requirements
 
-完整规则见 [`docs/Nullvember_2.0_Rules_and_Marking_Criteria.pdf`](docs/Nullvember_2.0_Rules_and_Marking_Criteria.pdf)。要点如下。
+The full rules are in [`docs/Nullvember_2.0_Rules_and_Marking_Criteria.pdf`](docs/Nullvember_2.0_Rules_and_Marking_Criteria.pdf). The main points:
 
-**任务**：用发放或竞拍得到的器材搭一台机器人，走完迷宫并完成迷宫中的挑战，得分越高越好。
+**Task:** build and program a robot from the given or auctioned components, complete the maze and its challenges, and score as high as possible.
 
-**器材规则**
-- 计分跑时，车上只能有主办方发的器材。胶带、螺丝、纸板、电池等自带物品都不能留在车上。
-- 器材分三步发放：
-  1. 每队发一套 mBot 基础套件
-  2. 快问快答赢积分
-  3. 用积分竞拍额外器材
+**Hardware rules**
+- During a scored run, the robot may only carry components provided by the organisers. Your own tape, screws, cardboard, batteries and so on must not be on the robot.
+- Components are allocated in three stages:
+  1. Every team gets an mBot base kit.
+  2. A quickfire quiz earns points.
+  3. Points are spent in an auction for extra components.
 
-**软件规则**
-- 可以用开源代码、网上的代码、队员以前写的代码，也可以用大模型生成的代码，都不扣分。
-- 用了大模型生成的代码，要在计分前简单声明。
+**Software rules**
+- Open-source code, code from the internet, team members' existing code and LLM-generated code are all allowed, with no penalty.
+- Any use of LLM-generated code must be declared briefly before scoring.
 
-**计分规则**
-- **超时**：第一次开跑后 5 分钟内没有完整跑完一次，得 0 分。
-- **重置**：
-  - 每队有 3 次重置，可以把车放回本次跑已经到过的检查点。
-  - 到第一个检查点之前重置，算重新开跑，原来那次跑记 0 分。
-  - 车出界、队员碰车、用蓝牙或 Wi-Fi 给车发指令，都算用掉一次重置。
-  - 每次跑只能由一名指定队员重置。
-- **成绩**：取所有完整跑里的最高分。
-  - **用时**：最快的 3 队同分加分，最慢的 3 队同分扣分，其余队同分。
-  - **挑战**：三个途中挑战按难度给分，每次开跑前要报要做哪几个。
-  - **重置罚分**：跑的过程中用重置回检查点，分数递减罚分。竞拍得到的重置不罚，开新一轮跑也不罚。
+**Scoring rules**
+- **Time-out:** a team that does not finish one complete run within 5 minutes of starting its first run scores zero.
+- **Resets:**
+  - Each team has 3 resets. A reset moves the robot back to a checkpoint already reached in the current run.
+  - A reset before the first checkpoint starts a new run, and the interrupted run scores zero.
+  - Leaving the designated area, touching the robot, or sending it commands over Bluetooth or Wi-Fi all count as a reset.
+  - Only one designated team member may reset the robot during a run.
+- **Score:** the best score across all completed runs counts.
+  - **Time:** the 3 fastest teams receive the same bonus, the 3 slowest receive the same penalty, and everyone else receives the same middle score.
+  - **Challenges:** each of the three mid-course challenges scores by difficulty. Teams declare which challenges they will attempt before each run.
+  - **Reset penalty:** resetting to a checkpoint mid-run applies a progressive penalty. Resets won in the auction carry no penalty, and neither does a reset used to start a new run.
 
-## 场地与挑战
+## Maze and challenges
 
-我们跑的是 **Maze C**。起点在右侧直道底部（箭头处），先沿右侧直道往上，绕过中间墙的墙头掉头，再沿中间通道往下到终点。
+We ran **Maze C**. The start is at the bottom of the right-hand lane (the arrow). The robot drives up the right lane, U-turns around the end of the centre wall, then drives down the middle corridor to the finish.
 
-| 起点视角（Maze C） | 挑战标注 |
+| Maze C from the start | Challenge locations |
 |---|---|
 | <img src="images/maze_c_from_start.jpg" width="360"> | <img src="images/maze_challenges_IMG_5229.jpg" width="360"> |
 
-| 挑战 | 内容 | 我们的做法 | 结果 |
+| Challenge | Task | Our approach | Result |
 |---|---|---|---|
-| 挑战 1 | 到起点后第一条黑色横线时，**原地转 1080°** | 压线后原地左转，靠探头扫过横线的次数数圈（每 180° 扫过一次），数完再补转固定时间回正 | ✅ |
-| 挑战 2 | 右侧直道走完后**掉头（U-turn）** | 三段式：沿墙开到掉头点 → 原地左转 90° → 横穿 24 cm 的缺口 → 原地左转 110° | ✅ |
-| 挑战 3 | 掉头后**沿中间通道的黑线走**，不沿墙走 | 两探头巡线，末端 T 形横杠处停 | ❌ 没跟住线 |
+| 1 | **Spin 1080° in place** at the first black line after the start | Stop on the line and spin left in place, counting how many times the probes sweep across the line (once per 180°). After the last count, keep turning for a fixed time to face forward again. | ✅ |
+| 2 | **U-turn** after the right-lane straight | Three steps: follow the wall to the turning point → turn left 90° in place → drive straight across the 24 cm gap → turn left 110° in place | ✅ |
+| 3 | After the U-turn, **follow the black line** in the middle corridor instead of the wall | Two-probe line following, stopping at the T-bar at the end | ❌ lost the line |
 
-中间通道的黑线很不规则：顶部是一条横线，竖线从靠近中间墙的位置引出（"T 形起始"）；接着往远离墙的方向斜出去，中段有一个急弯，然后靠回墙边，末端是 T 形横杠。下表是从照片按透视估出来的位置（"往下"从顶部横线算起，"离墙"指离中间墙的距离），**不是实测**：
+The middle-corridor line is irregular. At the top is a horizontal bar, and the stem leaves it close to the centre wall (the "T-shaped start"). The line then slants away from the wall, makes a sharp turn halfway down, comes back towards the wall, and ends in a T-bar.
 
-| 往下 (cm) | 0 | 16 | 44 | 78 | 101（急弯） | 130 | 155 | 185 | 207 | 232 | 253（T） |
+The table below gives positions **estimated from a photo by perspective correction, not measured**. "Down" is the distance below the top bar; "from wall" is the distance from the centre wall.
+
+| Down (cm) | 0 | 16 | 44 | 78 | 101 (sharp turn) | 130 | 155 | 185 | 207 | 232 | 253 (T) |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 离墙 (cm) | 9 | 9 | 27 | 36 | 49 | 38 | 28 | 21 | 17 | 16 | 横杠 4–32 |
+| From wall (cm) | 9 | 9 | 27 | 36 | 49 | 38 | 28 | 21 | 17 | 16 | bar 4–32 |
 
-用 iPhone 测距仪量的场地尺寸：右侧直道宽 41 cm（顶部 35 cm）；中间墙墙头到顶墙 24 cm；右侧直道顶部横线到墙头 17–18 cm。
+Maze dimensions measured with the iPhone Measure app:
+- Right lane width: 41 cm (35 cm at the top).
+- End of the centre wall to the top wall: 24 cm.
+- Top line of the right lane to the end of the wall: 17–18 cm.
 
 | | | |
 |---|---|---|
 | <img src="images/ar_measure_1.webp" width="220"> | <img src="images/ar_measure_2.webp" width="220"> | <img src="images/ar_measure_3.webp" width="220"> |
 
-## 硬件
+## Hardware
 
-| 部件 | 接口 | 用途 |
+| Part | Port | Use |
 |---|---|---|
-| mCore 主控 | — | ATmega328P，CH340 串口 |
-| 左右直流电机 M1 / M2 | M1、M2 | 左电机安装方向相反，代码里取反 |
-| 超声波 Me Ultrasonic | Port 3 | **朝左**装，测中间墙距离，做沿墙走 |
-| 巡线模块 Me Line Follower ×1（模块上有左右两个红外探头 S1 / S2，各自独立报黑 / 白） | Port 2 | 识别横线、数圈、巡线 |
-| 板载按键 | A7 | 启动、选检查点、急停 |
-| 板载 RGB 灯 / 蜂鸣器 | D13 / D8 | 显示当前状态 |
+| mCore controller | — | ATmega328P, CH340 USB serial |
+| Left / right DC motors | M1, M2 | The left motor is mounted reversed; the code inverts it |
+| Me Ultrasonic sensor | Port 3 | Mounted **facing left**; measures the distance to the centre wall for wall following |
+| Me Line Follower ×1 (one module with two IR probes, left S1 and right S2, each reporting black or white) | Port 2 | Detecting cross lines, counting spins, line following |
+| On-board button | A7 | Start, checkpoint selection, emergency stop |
+| On-board RGB LEDs / buzzer | D13 / D8 | Show the current state |
 
-车上没有侧向传感器，所以把超声波改成朝左，用它沿中间墙做左右修正。超声波往车里收了一点，避开 3 cm 以内的盲区。
+The robot has no side-facing sensor, so we turned the ultrasonic sensor to face left and used it to steer along the centre wall. It is set back slightly into the robot so it never reads inside its ~3 cm blind zone.
 
-实测尺寸：巡线探头到轮轴 9.5 cm；车宽 13 cm（最宽处在两轮之间）；超声波到车中线 2–3 cm。
+Measured dimensions:
+- Line probes to wheel axle: 9.5 cm.
+- Robot width: 13 cm, widest across the wheels.
+- Ultrasonic sensor to the robot's centreline: 2–3 cm.
 
 | | |
 |---|---|
 | <img src="images/robot_IMG_5233.jpg" width="360"> | <img src="images/robot_side_IMG_5234.jpg" width="360"> |
 
-## 代码
+## Code
 
-[`nullvember.ino`](nullvember.ino) 用 Arduino IDE 或 arduino-cli 编译，FQBN 是 `arduino:avr:uno`，需要 Makeblock 库（`MeMCore.h`）。
+Build [`nullvember.ino`](nullvember.ino) with the Arduino IDE or arduino-cli (FQBN `arduino:avr:uno`). It needs the Makeblock library (`MeMCore.h`).
 
-> 这一版是**比赛时最后一个真正巡线的版本**。比赛后期为了赶时间，曾把挑战 3 改成"照着照片估路线、按时间转弯"的航位推算版本。那种做法并没有真正跟线，所以没收进这个仓库。
+> This is the **last version used at the competition that genuinely follows the line**. Late in the event, under time pressure, Challenge 3 was replaced by a dead-reckoning route: turns at fixed times, estimated from a photo. That version did not actually follow the line, so it is not included here.
 
-### 结构
+### Structure
 
-- **测试开关 `MODE`**：
+- **Test switch `MODE`:**
 
-  | 值 | 模式 | 作用 |
+  | Value | Mode | Purpose |
   |---|---|---|
-  | 0 | `MODE_RUN` | 正式跑 |
-  | 1 | `MODE_SENSORS` | 串口打印传感器 |
-  | 2 | `MODE_STRAIGHT` | 直走，标定跑偏和速度 |
-  | 3 | `MODE_TURN` | 标定 90° 转弯时间 |
-  | 4 | `MODE_WALL` | 沿墙走 |
-  | 5 | `MODE_LINE` | 巡线 |
-  | 6 | `MODE_STEPS` | 只跑路线中的一段 |
-  | 7 | `MODE_SPIN` | 挑战 1 |
-  | 8 | `MODE_ARC` | 圆弧转弯 |
-  | 9 | `MODE_UTURN` | 挑战 2 |
+  | 0 | `MODE_RUN` | Competition run |
+  | 1 | `MODE_SENSORS` | Print sensor readings over serial |
+  | 2 | `MODE_STRAIGHT` | Drive straight to calibrate drift and speed |
+  | 3 | `MODE_TURN` | Calibrate the 90° turn time |
+  | 4 | `MODE_WALL` | Wall following |
+  | 5 | `MODE_LINE` | Line following |
+  | 6 | `MODE_STEPS` | Run only part of the route |
+  | 7 | `MODE_SPIN` | Challenge 1 |
+  | 8 | `MODE_ARC` | Arc turn |
+  | 9 | `MODE_UTURN` | Challenge 2 |
 
-- **挑战开关**：`bool CH[4]`。开跑前报不做的挑战，就把对应项改成 `false`，路线会自动走绕行分支。
-- **路线**：`ROUTE[]` 是一串动作 `{type, arg, cond}`。`cond` 取 `ALWAYS`、`IF_Cn` 或 `NO_Cn`，决定这一步在哪种挑战组合下执行。
-- **选起点**：按键按 N 下，从检查点 N−1 出发，方便重置后从检查点接着跑。
-- **沿墙走**：PD 控制，加了限速滤波（每次读数最多变 0.6 cm），过滤纸板墙脚和接缝造成的跳变。
-- **挑战 1 数圈**：转 1080° 会扫过横线 6 次，数到就停，再补转 `SPIN_FINAL_MS` 回正。
-- **巡线**：`actLine()`，粗线模式（胶带比两探头间距宽）。
+- **Challenge switches:** `bool CH[4]`. If a challenge is not declared for a run, set its entry to `false` and the route takes the bypass branch.
+- **Route:** `ROUTE[]` is a list of steps `{type, arg, cond}`. `cond` is `ALWAYS`, `IF_Cn` or `NO_Cn` and decides which challenge combinations run the step.
+- **Start point:** press the button N times to start from checkpoint N−1, so after a reset the robot can continue from that checkpoint.
+- **Wall following:** PD control with a slew-rate filter (each reading may change by at most 0.6 cm), which ignores jumps caused by the cardboard wall feet and joints.
+- **Challenge 1 spin counting:** a 1080° spin sweeps the cross line 6 times. The robot stops at the 6th crossing, then turns for `SPIN_FINAL_MS` more to face forward.
+- **Line following:** `actLine()` in thick-line mode, because the tape is wider than the gap between the two probes.
 
-### 路线
+### Route
 
 ```
-CP0 → 沿墙走到第一条横线（离墙 17）→ [C1] 原地 1080° → 沿墙走到顶部横线
-    → 沿墙前进 35 cm → 左转 90° → 直走 32 cm → 左转 110°      （挑战 2）
-CP1 → [C3] 巡线到 T / [非 C3] 沿墙 6 s → 前进 30 cm → END
+CP0 → follow wall to the first cross line (target 17) → [C1] spin 1080° → follow wall to the top line
+    → follow wall 35 cm more → turn left 90° → straight 32 cm → turn left 110°      (Challenge 2)
+CP1 → [C3] follow line to the T / [not C3] follow wall 6 s → forward 30 cm → END
 ```
 
-## 实测与标定
+## Calibration
 
-| 参数 | 值 | 怎么来的 |
+| Parameter | Value | How we got it |
 |---|---|---|
-| `RIGHT_TRIM` | 0.82 | 直走明显左偏，0.85 → 0.82 |
-| `CM_PER_SEC` | 29 | 速度 200 下直走 3 s，走了 87 cm |
-| `TURN_90_MS` | 550 | `MODE_TURN` 实测 |
-| `SPIN_FINAL_MS` | 580 | 1080° 数完圈后补转，550 + 30 |
-| `WALL_DIST_CM` | 13 | 10 太贴墙 |
-| 第二次左转 | 110° | 视频里 90° 少转约 20° |
-| `LINE_IS_THIN` | false | 胶带比探头间距宽，细线模式会把整条线当成 T 提前停 |
+| `RIGHT_TRIM` | 0.82 | Drifted clearly left; 0.85 → 0.82 |
+| `CM_PER_SEC` | 29 | 87 cm in 3 s at speed 200 |
+| `TURN_90_MS` | 550 | Measured with `MODE_TURN` |
+| `SPIN_FINAL_MS` | 580 | Extra turn after the 1080° count; 550 + 30 |
+| `WALL_DIST_CM` | 13 | 10 was too close to the wall |
+| Second left turn | 110° | In the video, a 90° command under-turned by about 20° |
+| `LINE_IS_THIN` | false | The tape is wider than the probe gap; thin-line mode mistook the whole line for the T and stopped early |
 
-[`media/uturn_test_IMG_5236.mov`](media/uturn_test_IMG_5236.mov) 是挑战 2 的测试视频。
+[`media/uturn_test_IMG_5236.mov`](media/uturn_test_IMG_5236.mov) is the Challenge 2 test video.
 
-**调试中踩过的坑**：
-- 上传一直卡住，报 `not in sync resp=0x00`。原因是 mCore 上插着蓝牙模块，占用了串口，拔掉就好（[照片](images/bluetooth_module_IMG_5235.jpg)）。
-- 重插 USB 后串口名会变（`/dev/cu.usbserial-1120` → `-1140`），要在 IDE 里重新选端口。
-
----
-
-## 复盘：巡线为什么没生效
-
-比赛时车在中间通道没跟住线。两种表现：一是在黑线的拐弯处冲出去；二是丢线一会儿后就当作"到终点"停在半路。当时没在跑道上记串口日志，下面的原因是**对照代码和现象推出来的**，不是用日志确认的。
-
-### 1. "T 形起始"：车一开始就不在线上
-
-- 掉头结束后，车中线离中间墙约 16 cm（`WALL_DIST_CM` 13 + 超声波偏置 3），航向还有大约 ±10° 的误差：第二次转弯是靠视频把 90° 硬补到 110°，没有闭环。
-- 竖线从顶部横杠引出的位置离墙只有约 9 cm，所以**两个探头根本不在竖线上方**，差了约 7 cm。
-- `actLine()` 对这种情况没有专门处理。它前 1.5 s 不判 T，压到顶部横杠时两探头全黑，就直走过去；之后全白、还没 tracking，就继续直走碰运气，3 s 内碰不到线才放弃。
-- 竖线很快向右斜出，车直走时是**斜着穿过**这条线的。两个探头间距比胶带还窄，斜穿时线在探头下只停留很短时间，修正量不够，车直接从线上滑过去了。
-
-### 2. 粗线 + 两个数字探头，信息太少
-
-- 两个探头只能给出"左黑/右黑"4 种状态，而且胶带比探头间距宽。车正常压在线中间时是"全黑"，偏一点变成"一黑一白"，偏多了就是"全白"。
-- **"全白"无法分辨车在线的左边还是右边**，只能靠 `last` 记住最后一次单边离线的方向。可是 `last` 只在"一黑一白"状态更新；急弯或斜穿时这个状态可能只持续一两个循环，甚至被跳过，记忆就错了或没更新。
-- 控制是开关式的：内侧轮 −40、外侧轮 140，没有比例项。直线段左右扭，急弯又转不够。
-
-### 3. "到 T"的判定和"转弯丢线"长得一样
-
-- 代码把"两探头**同时**从全黑变全白"当成到了 T 的横杠，再直走 0.4 s 就结束巡线。之后执行最后一步（前进 30 cm），然后 `END` 停车。
-- 但线宽大于探头间距时，**急弯或斜穿出线也会让两个探头几乎同时变白**。这会被误判成"到 T 了"，车就开 30 cm 停在半路，和现场"一段时间识别不到黑线就自己停了"的现象一致。
-- 更早的版本更简单：tracking 之后丢线 0.5 s 就算到头，同样会在第一个急弯直接停车。
-
-### 4. 测试流程的问题
-
-- `MODE_LINE` 从来没在真实的黑线弯道上单独测过。三轮修改（细线 → 粗线 → 加找线和沿墙兜底）都是**凭现象猜着改**，每次改完直接上全程。
-- 跑道上没有任何记录手段：USB 拔掉后没有串口，也没有把状态记到内存里事后导出。只能靠 LED 颜色和肉眼看。
-- 时间分配：大量时间花在上传故障（蓝牙模块）、直走和转弯标定、挑战 1、2 上，留给最难的挑战 3 的调试时间太少。
+**Problems we hit while debugging:**
+- Uploads hung with `not in sync resp=0x00`. The cause was a Bluetooth module plugged into the mCore and holding the serial line; unplugging it fixed the upload ([photo](images/bluetooth_module_IMG_5235.jpg)).
+- After re-plugging the USB cable the serial port name changed (`/dev/cu.usbserial-1120` → `-1140`), so the port had to be selected again in the IDE.
 
 ---
 
-## 改进措施
+## Post-mortem: why line following failed
 
-### A. 改成"沿边巡线"（edge following），解决信息不足
+In the middle corridor the robot did not stay on the line, in two ways: it overshot the line at the turn, or it lost the line for a moment, treated that as "reached the end", and stopped halfway. We had no serial logging on the track, so the causes below are **inferred from the code and the observed behaviour**, not confirmed by logs.
 
-胶带比探头间距宽，不要让两个探头都压在线**中间**，而是让它们**骑在线的一条边上**。以沿左边缘为例：左探头在白、右探头在黑。
+### 1. T-shaped start: the robot was never on the line to begin with
 
-| 左 | 右 | 含义 | 动作 |
+- After the U-turn, the robot's centreline was about 16 cm from the centre wall (`WALL_DIST_CM` 13 plus the 3 cm ultrasonic offset). Its heading was also off by roughly ±10°: the second turn was bumped from 90° to 110° based on the video, with no feedback.
+- The stem leaves the top bar only about 9 cm from the wall, so **the probes were not above the stem at all**; they were about 7 cm to the right of it.
+- `actLine()` has no special handling for this:
+  - For the first 1.5 s it does not check for the T, so on the top bar (both probes black) it just drives straight across.
+  - Then both probes read white and it has not started tracking, so it keeps driving straight and hopes to hit the line, giving up only after 3 s.
+- The stem soon slants to the right, so the robot drives **diagonally across** it. The probe gap is narrower than the tape, the line passes under the probes only briefly at that angle, the correction is too small, and the robot slides right over the line.
+
+### 2. Thick tape plus two on/off probes gives too little information
+
+- The two probes give only 4 states (each black or white), and the tape is wider than the gap between them. Centred on the line, both read black. A small offset gives one black and one white. A larger offset gives both white.
+- **"Both white" cannot tell whether the robot is left or right of the line.** The code relies on `last`, the side where one probe most recently left the line. But `last` only updates in the one-black-one-white state, which may last only a loop or two (or be skipped entirely) on a sharp turn or a diagonal crossing, so the memory is stale or wrong.
+- The control is bang-bang: inner wheel −40, outer wheel 140, no proportional term. It wobbles on straights and still does not turn hard enough on sharp turns.
+
+### 3. "Reached the T" looks exactly like "lost the line at a turn"
+
+- The code treats "both probes going from black to white **at the same time**" as the T-bar, drives straight 0.4 s more, and ends line following. Then it runs the last step (forward 30 cm) and stops at `END`.
+- But when the line is wider than the probe gap, **a sharp turn or a diagonal crossing also makes both probes go white almost together**. That is misread as the T, so the robot drives 30 cm and stops mid-course, which matches what we saw: "it lost the line for a while and then just stopped".
+- An earlier version was simpler but had the same flaw: once tracking, losing the line for 0.5 s counted as the end, so it stopped at the first sharp turn.
+
+### 4. Testing process
+
+- `MODE_LINE` was never tested on its own on the real curves. Three rounds of changes (thin line → thick line → line search plus wall-following fallback) were **guesses based on what we saw**, and each one went straight into a full run.
+- There was no way to record anything on the track: with USB unplugged there is no serial output, and nothing was logged to memory for later. We had only the LED colours and our eyes.
+- Time allocation: most of the time went into the upload problem (the Bluetooth module), straight and turn calibration, and Challenges 1 and 2. Too little was left for Challenge 3, the hardest one.
+
+---
+
+## Possible improvements
+
+### A. Switch to edge following to fix the missing information
+
+The tape is wider than the probe gap, so instead of keeping both probes over the **middle** of the line, keep them **straddling one edge**. For the left edge: left probe on white, right probe on black.
+
+| Left | Right | Meaning | Action |
 |---|---|---|---|
-| 白 | 黑 | 正好在左边缘 | 直走 |
-| 黑 | 黑 | 偏进线里（偏右） | 向左修 |
-| 白 | 白 | 偏出线外（偏左） | 向右修 |
-| 黑 | 白 | 越过整条线，或碰到横杠、路口 | 停下来判断 |
+| White | Black | Exactly on the left edge | Go straight |
+| Black | Black | Drifted into the tape (too far right) | Steer left |
+| White | White | Drifted off the tape (too far left) | Steer right |
+| Black | White | Crossed the whole line, or hit a bar or junction | Stop and decide |
 
-这样"全白"也有确定的方向，不再依赖 `last` 记忆。急弯时选弯道**内侧**那条边跟。这是常见的边缘跟随思路：只要记住自己在哪条边，就不会弄反修正方向（见[参考资料](#参考资料) 1、2）。
+Now "both white" has a definite direction, with no need for the `last` memory. On a sharp turn, follow the edge on the **inside** of the turn. This is standard edge following: as long as the robot knows which edge it is on, it always knows which way to correct (see [references](#references) 1 and 2).
 
-### B. 专门处理"T 形起始"：压横杠定位，再原地转圈找竖线（推荐）
+### B. Handle the T-shaped start: stop on the bar, then spin in place to find the stem (recommended)
 
-思路和挑战 1 数圈一样：**轮轴停在已知位置，原地转，让探头扫一个圆**。竖线一定会和这个圆相交，所以不用碰运气。
+This is the same idea as the Challenge 1 spin count: **put the axle at a known position and spin in place, so the probes sweep a circle**. The stem must cross that circle, so there is no guesswork.
 
-**几何**（车头朝下、中间墙在车左边）：
+**Geometry** (robot facing down the corridor, centre wall on its left):
 
 ```
-     中间墙   竖线(离墙≈9)   车中线(离墙≈16)
-       |          |               |
-  =====|==========+===============O=====  顶部横杠：轮轴 O 压在线上
-       |          |               |
-       |          ✕ ← ← ← ←       |       左转约 47° 时探头扫到竖线（横杠下 6.4 cm）
-       |          |         ↖     |
-       |          |            ↖  ●       探头起点：O 正前方 9.5 cm，白地
-       |          |               |
-       |          ↓ 竖线往下       ↓ 车头朝下
+  centre wall   stem (≈9 from wall)   robot centreline (≈16 from wall)
+       |              |                     |
+  =====|==============+=====================O=====  top bar: axle O sits on it
+       |              |                     |
+       |              ✕ ← ← ← ← ← ←         |       probes reach the stem after ≈47° left (6.4 cm below the bar)
+       |              |               ↖     |
+       |              |                  ↖  ●       probe start: 9.5 cm ahead of O, on white floor
+       |              |                     |
+       |              ↓ stem goes down      ↓ robot faces down
 ```
 
-- 探头在轮轴前 `SENSOR_TO_AXLE_CM` = 9.5 cm，原地转时探头走的是半径 9.5 cm 的圆。
-- 竖线在车中线左边约 7 cm（16 − 9）。圆和竖线的交点在左转 **θ = asin(7 / 9.5) ≈ 47°** 处，位于横杠下方约 6.4 cm。竖线在横杠下方前 16 cm 是直的，所以交点落在竖线的直段上。
-- 横杠在轮轴两侧 ±90° 处。只要转不到 90°，**扫到的第一块黑就是竖线**，不会和横杠混淆。
+- The probes are `SENSOR_TO_AXLE_CM` = 9.5 cm ahead of the axle, so spinning in place moves them along a circle of radius 9.5 cm.
+- The stem is about 7 cm left of the robot's centreline (16 − 9). The circle meets the stem after turning left **θ = asin(7 / 9.5) ≈ 47°**, about 6.4 cm below the bar. The stem runs straight for its first 16 cm below the bar, so the intersection lands on that straight part.
+- The bar lies at ±90° on either side of the axle. As long as the spin stays under 90°, **the first black the probes see is the stem**, never the bar.
 
-**步骤**：
+**Steps:**
 
-1. 掉头后沿墙走，**两个探头都压到顶部横杠就停**（现成的 `WALL_CROSS`），纵向位置就知道了。
-2. 直走 9.5 cm，让**轮轴压在横杠上**。这时两个探头都在横杠下方的白地上。
-3. **原地慢速左转**（比 `SPEED_TURN` 慢，比如 100），直到任一探头变黑，记下转过的时间，换算成角度 θ。
-   - θ 在 25°–75° 之间，就认为找到了竖线。
-   - 转到约 80° 还是全白：说明车的横向位置或航向偏得太多。**右转回起点，再往右扫**，最多 80°。
-   - 转到 85° 以上才变黑：多半扫到的是横杠。当作没找到处理。
-4. 找到后切换到**沿边巡线**（见 A），前 20 cm 用低速。这时车头还斜着约 θ，低速下沿边巡线会一边前进一边把车头摆正。竖线很快往右斜出，跟它的**右边缘**比较顺。
+1. After the U-turn, follow the wall and **stop as soon as both probes are on the top bar** (the existing `WALL_CROSS` step). The robot's position along the corridor is now known.
+2. Drive straight 9.5 cm so **the axle sits on the bar**. Both probes are now on the white floor just below the bar.
+3. **Spin left slowly in place** (slower than `SPEED_TURN`, e.g. 100) until either probe reads black. Record the turn time and convert it to the angle θ.
+   - θ between 25° and 75°: the stem has been found.
+   - Still all white at about 80°: the robot's lateral position or heading is too far off. **Turn back to the start and sweep right**, up to 80°.
+   - Black only after 85°: that is almost certainly the bar. Treat it as not found.
+4. Once found, switch to **edge following** (see A) at low speed for the first 20 cm. The robot is still angled about θ off the line; at low speed the edge follower straightens it out while moving. The stem soon slants right, so its **right edge** is the easier one to follow.
 
-**能顺便调的参数**：
-- 把掉头后的沿墙目标调小一点（比如车中线离墙 13 cm），竖线和车中线的横向差就从 7 cm 变成约 4 cm，θ 从 47° 降到约 25°，找到后要摆正的角度更小。
-- 挑战 1 已经证明"轮轴压线原地转、靠探头数线"这套动作在这台车上是可靠的，所以这一步复用同样的转速和标定。
+**Parameters worth adjusting:**
+- Lower the wall-following target after the U-turn (e.g. centreline 13 cm from the wall). The lateral gap to the stem drops from 7 cm to about 4 cm and θ from 47° to about 25°, so there is less to straighten out after finding the line.
+- Challenge 1 already showed that "axle on the line, spin in place, count lines with the probes" is reliable on this robot, so this step can reuse the same turn speed and calibration.
 
-也可以利用"斜穿"：已知竖线往右斜，就让车略向左偏着开，保证一定会从左往右穿过竖线。不过斜穿时探头压在线上的时间很短，比赛时恰恰就是在这里滑过去的，所以不如原地转圈稳。
+An alternative is a deliberate diagonal crossing. Since the stem slants right, angle the robot slightly left so it is guaranteed to cross the stem from left to right. But the probes spend very little time on the line in a diagonal crossing, which is exactly where the robot slid off during the competition, so it is less reliable than spinning in place.
 
-### C. 把"到 T"和"丢线"分开判定
+### C. Separate "reached the T" from "lost the line"
 
-- 只有**累计走过的距离**接近预计值（约 250 cm 的 80%）以后，才允许判 T。
-- T 的特征是"全黑"持续的距离和横杠宽度相符，而且之后两探头都白；沿边巡线时还表现为"黑白"状态（越过整条横线）。
-- 其他情况的全白一律当**丢线**处理，进入找线，不结束巡线。
+- Only allow the T to be detected once the **distance travelled** is close to the expected value (80% of about 250 cm).
+- The T looks like "both black" for a distance matching the bar width, followed by both white. In edge following it also shows up as black/white (the whole line crossed).
+- Treat every other "both white" as a **lost line**: search for it, and do not end line following.
 
-### D. 弯道控制
+### D. Turn handling
 
-- **自适应速度**：连续多个循环处于修正状态，就降速，因为急弯时慢车有更多时间修正（参考资料 3）。
-- 已知的急弯（约 100 cm 处）可以像处理直角弯那样，检测到丢线后**原地转向最后看到的那条边**，转到找回线为止（参考资料 4）。
-- 可以把巡线传感器装得**更靠前**，增加前视距离，提前看到弯。这样做只是调整主办方器材的位置，不违反器材规则。
+- **Adaptive speed:** slow down when the robot has been correcting for several loops in a row; a slower robot has more time to correct on a sharp turn (reference 3).
+- For the known sharp turn (about 100 cm down), treat it like a right-angle turn: when the line is lost, **spin in place towards the last edge seen** until the line is found again (reference 4).
+- Mounting the line sensor **further forward** gives more look-ahead, so turns are seen earlier. This only repositions an organiser-provided part, so it is within the hardware rules.
 
-### E. 掉头后先校正航向
+### E. Correct the heading after the U-turn
 
-用朝左的超声波做"最小读数对齐"：原地小幅左右摆，读数最小时车身正好和墙平行。航向误差小了，"T 形起始"的找线就更可靠。
+Use the left-facing ultrasonic sensor to align by "minimum reading": rock the robot slightly left and right in place; at the minimum reading the body is parallel to the wall. A smaller heading error makes the T-start search more reliable.
 
-### F. 测试方法
+### F. Testing method
 
-- 先用 `MODE_LINE` 在**真实的黑线**上单独测：顶部 T、斜段、急弯、末端 T，每段单独过。
-- 加一个**内存环形日志**：每 20 ms 记一次 `{时间, L, R, 状态}`，跑完按键后通过串口导出。这样上车跑也能事后看到丢线的瞬间。
-- 每种状态对应一种 LED 颜色，再用手机拍慢动作视频对照。
-- 时间分配上，最难的挑战应该最早开始迭代。
+- Test `MODE_LINE` on its own on **the real line** first: the top T, the diagonal, the sharp turn and the end T, one section at a time.
+- Add an **in-memory ring-buffer log**: record `{time, L, R, state}` every 20 ms and dump it over serial after a button press, so a run on the track can be reviewed afterwards, including the exact moment the line was lost.
+- Give each state its own LED colour and film runs in slow motion on a phone to match against.
+- Start iterating on the hardest challenge first.
 
 ---
 
-## 文件清单
+## Files
 
 ```
-nullvember.ino                                   Arduino 代码（最后一个真正巡线的版本）
-docs/Nullvember_2.0_Rules_and_Marking_Criteria.pdf  比赛规则与评分标准
-docs/poster.webp                                 活动海报
-images/maze_c_from_start.jpg                     Maze C 起点视角
-images/maze_overview_IMG_5228.jpg                场地全景
-images/maze_challenges_IMG_5229.jpg              挑战位置
-images/ar_measure_{1,2,3}.webp                   iPhone 测距仪量场地
-images/robot_IMG_5233.jpg, robot_side_IMG_5234.jpg  机器人
-images/bluetooth_module_IMG_5235.jpg             导致上传失败的蓝牙模块
-media/uturn_test_IMG_5236.mov                    挑战 2（U-turn）测试视频
+nullvember.ino                                      Arduino code (last genuine line-following version)
+docs/Nullvember_2.0_Rules_and_Marking_Criteria.pdf  Competition rules and marking criteria
+docs/poster.webp                                    Event poster
+images/maze_c_from_start.jpg                        Maze C from the start
+images/maze_overview_IMG_5228.jpg                   Maze overview
+images/maze_challenges_IMG_5229.jpg                 Challenge locations
+images/ar_measure_{1,2,3}.webp                      Maze measurements with the iPhone Measure app
+images/robot_IMG_5233.jpg, robot_side_IMG_5234.jpg  The robot
+images/bluetooth_module_IMG_5235.jpg                Bluetooth module that blocked uploads
+media/uturn_test_IMG_5236.mov                       Challenge 2 (U-turn) test video
 ```
 
-照片是比赛当天拍的，原图已删，这里是缩小后的版本。
+The photos were taken on the day. The originals were deleted, so these are downscaled copies.
 
-## 参考资料
+## References
 
-1. Intro to Robotics PBL — [Proportional Control with Two Sensors](https://introtoroboticspbl.readthedocs.io/en/latest/course/line_following/proportional_control_with_two_sensors.html)：两探头的比例控制，以及单边跟线时无法判断自己在线哪一侧的问题。
-2. EDIC NUS Arduino Workshop — [Line Follow Design](https://edic-nus.github.io/arduino-ws-docs/line_follow_design.html)：沿边巡线加"最后看到的边"记忆；全黑当检查点横线直接穿过。
-3. Science Buddies Ask an Expert — [line follower 讨论](https://www.sciencebuddies.org/science-fair-projects/ask-an-expert/viewtopic.php?p=75579)：线越宽、弯越缓越好跟；跟不上就降速。
-4. Pololu Forum — [How to take acute angles](https://forum.pololu.com/t/how-to-take-acute-angles-using-qtr-8a-rc-for-a-line-follower/17271)：急弯和直角弯用预设的原地转，转完再回到正常巡线。
-5. Cornell ECE 3400 — [Milestone 1](https://pages.github.coecis.cornell.edu/sh974/ECE_3400/Milestone1.html)：两探头同时见线 = 路口，再往目标方向转，直到探头离开线。
+1. Intro to Robotics PBL — [Proportional Control with Two Sensors](https://introtoroboticspbl.readthedocs.io/en/latest/course/line_following/proportional_control_with_two_sensors.html): proportional control with two probes, and why a robot following one edge cannot tell which side of the line it is on.
+2. EDIC NUS Arduino Workshop — [Line Follow Design](https://edic-nus.github.io/arduino-ws-docs/line_follow_design.html): edge following with a "last edge seen" memory; treats all-black as a checkpoint bar and drives through it.
+3. Science Buddies Ask an Expert — [line follower discussion](https://www.sciencebuddies.org/science-fair-projects/ask-an-expert/viewtopic.php?p=75579): wider lines and gentler curves are easier to follow; slow down if the robot cannot keep up.
+4. Pololu Forum — [How to take acute angles](https://forum.pololu.com/t/how-to-take-acute-angles-using-qtr-8a-rc-for-a-line-follower/17271): handle sharp and right-angle turns with a pre-programmed in-place turn, then return to normal line following.
+5. Cornell ECE 3400 — [Milestone 1](https://pages.github.coecis.cornell.edu/sh974/ECE_3400/Milestone1.html): both probes seeing the line marks a junction; turn towards the target direction until the probes leave the line.
